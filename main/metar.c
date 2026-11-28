@@ -1038,8 +1038,8 @@ void metar_task(metar_t *self)
 
     while (!self->module.stop) {
         if (self->last_task != 0) {
-            //vTaskDelayUntil(&self->last_task, S_TO_TICK(METAR_PERIOD_S));
-            wall_clock_wait(METAR_PERIOD_S, S_TO_TICK(1));
+            _vTaskDelayUntil(&self->last_task, S_TO_TICK(METAR_PERIOD_S));
+            //wall_clock_wait(METAR_PERIOD_S, S_TO_TICK(1));
         }
         /*
         http_request_t *req = calloc(1, sizeof(http_request_t));
@@ -1099,8 +1099,8 @@ void metar_task(metar_t *self)
         https_get(req_decode);
         #endif
 
-        //self->last_task = xTaskGetTickCount();
-        time(&self->last_task);
+        self->last_task = xTaskGetTickCount();
+        //time(&self->last_task);
         //_vTaskDelay(S_TO_TICK(METAR_PERIOD_S));
         //wall_clock_wait(METAR_PERIOD_S, S_TO_TICK(1));
     }

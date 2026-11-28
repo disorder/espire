@@ -222,19 +222,22 @@ static char owm_url[] = "http://api.openweathermap.org/data/2.5/forecast?lat=" O
 
 void owm_task(void *pvParameter)
 {
-    //TickType_t last_task = 0;
-    time_t last_task = 0;
+    TickType_t last_task = 0;
+    //time_t last_task = 0;
     while (1) {
         if (last_task != 0) {
-            time_t now;
-            //if (last == 0 || last + S_TO_TICK(60*60) >= xTaskGetTickCount())
-            if (last == 0 || last + 60 >= time(&now))
+            //time_t now;
+            if (last == 0 || last + S_TO_TICK(60*60) >= xTaskGetTickCount()) {
+            //if (last == 0 || last + 60 >= time(&now)) {
                 //_vTaskDelay(S_TO_TICK(60));
-                wall_clock_wait(60, S_TO_TICK(1));
-            else
+                //wall_clock_wait(60, S_TO_TICK(1));
+                _vTaskDelayUntil(&last_task, S_TO_TICK(60));
+            } else {
                 // 3 hour windows, 1 hour period is fine
                 //vTaskDelayUntil(&last_task, S_TO_TICK(60*60));
-                wall_clock_wait(60*60, S_TO_TICK(10));
+                //wall_clock_wait(60*60, S_TO_TICK(10));
+                _vTaskDelayUntil(&last_task, S_TO_TICK(60*60));
+            }
         }
 
         http_request_t *req = calloc(1, sizeof(http_request_t));
@@ -246,8 +249,8 @@ void owm_task(void *pvParameter)
         req->exclusive = 1;
         https_get(req);
 
-        //last_task = xTaskGetTickCount();
-        time(&last_task);
+        last_task = xTaskGetTickCount();
+        //time(&last_task);
         //_vTaskDelay(S_TO_TICK(...));
     }
 

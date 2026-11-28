@@ -206,6 +206,7 @@ void ota_task(void *pvParameter)
                 ESP_LOGE(TAG, "Image validation failed, image is corrupted");
             }
             ESP_LOGE(TAG, "ESP_HTTPS_OTA upgrade failed 0x%x", ota_finish_err);
+// TODO again better to do goto
             WIFI_DEL(xTaskGetCurrentTaskHandle());
             running = 0;
             https_leave(0);

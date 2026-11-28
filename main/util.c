@@ -435,6 +435,10 @@ uint32_t resolve_hostname(char *host)
     }
 }
 
+// these cause issues when time is set to past
+// removed from: auto, device, temp, metar, owm, heap
+// going back in time can probably still break some device logic
+// but that shouldn't happen unless forced or http gives bad date header
 void wall_clock_wait(int s, TickType_t wait)
 {
     // TODO ticks seem to work with auto sleep?
@@ -502,11 +506,13 @@ int graphite_init(char *host, int port)
     }
 
     if (host == NULL) {
-        size_t size;
+        size_t size = 0;
         if (nv_read_str("graphite.ip", &host, &size) != ESP_OK) {
+            ESP_LOGW(TAG, "could not read ip:");
             ret = init_sa(GRAPHITE_IP_DEFAULT, port, &GRAPHITE_SA);
         } else {
             ret = init_sa(host, port, &GRAPHITE_SA);
+            ESP_LOGI(TAG, "init: %s:%d: %d", host, port, ret);
             free(host);
             host = NULL;
         }
@@ -520,7 +526,10 @@ int graphite_init(char *host, int port)
         xSemaphoreGive(esp.sockets);
     }
 
-    ESP_LOGI(TAG, "init: %s:%d: %d", (host)? host : GRAPHITE_IP_DEFAULT, port, ret);
+    if (host == NULL)
+        ;//ESP_LOGI(TAG, "init: %" PRIx32 ":%d: %d", ntohl(GRAPHITE_SA.sin_addr.s_addr), port, ret);
+    else
+        ESP_LOGI(TAG, "init: %s:%d: %d", (host)? host : GRAPHITE_IP_DEFAULT, port, ret);
     return ret;
 }
 
@@ -528,7 +537,7 @@ int graphite_udp(char *prefix, char *metric, char *tag, float val, int now, time
 {
     const char *TAG = "graphite";
     int ret = 0;
-    //WIFI_ADD(xTaskGetCurrentTaskHandle());
+//    WIFI_ADD(xTaskGetCurrentTaskHandle());
 
     if (g_sock_udp == -1) {
         graphite_init(NULL, 0);
@@ -544,6 +553,7 @@ int graphite_udp(char *prefix, char *metric, char *tag, float val, int now, time
             ret = 1;
             goto CLEANUP;
         }
+        //ESP_LOGI(TAG, "sock addr %08" PRIx32 ":%d", ntohl(GRAPHITE_SA.sin_addr.s_addr), ntohs(GRAPHITE_SA.sin_port));
     }
 
     char buf[64];
@@ -552,9 +562,9 @@ int graphite_udp(char *prefix, char *metric, char *tag, float val, int now, time
         time_t now = ts;
         if (!now)
             time(&now);
-        len = snprintf(buf, sizeof(buf), "%s%s;tag1=%s %.2f %jd\n", prefix, metric, tag, val, now);
+        len = snprintf(buf, sizeof(buf), "%s%s;tag1=%s %.2f %jd", prefix, metric, tag, val, now);
     } else
-        len = snprintf(buf, sizeof(buf), "%s%s;tag1=%s %.2f\n", prefix, metric, tag, val);
+        len = snprintf(buf, sizeof(buf), "%s%s;tag1=%s %.2f", prefix, metric, tag, val);
 
     if (len < 0) {
         ESP_LOGE(TAG, "failed to format graphite data: %s%s, %s, %.2f, %d, %jd", prefix, metric, tag, val, now, ts);
@@ -572,6 +582,6 @@ int graphite_udp(char *prefix, char *metric, char *tag, float val, int now, time
     }
 
 CLEANUP:
-    //WIFI_DEL(xTaskGetCurrentTaskHandle());
+//    WIFI_DEL(xTaskGetCurrentTaskHandle());
     return ret;
 }

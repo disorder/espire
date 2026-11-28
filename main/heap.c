@@ -24,7 +24,7 @@ static int (*reboot_cb)(uint32_t, uint32_t) = NULL;
 void heap_task(void *pvParameter)
 {
     while (1) {
-        //TickType_t now = xTaskGetTickCount();
+        TickType_t now_tick = xTaskGetTickCount();
         time_t now;
         time(&now);
         uint32_t free = esp_get_free_heap_size();
@@ -67,7 +67,8 @@ void heap_task(void *pvParameter)
 
         last_free = free;
         //_vTaskDelay(S_TO_TICK(HEAP_PERIOD_S));
-        wall_clock_wait(HEAP_PERIOD_S, S_TO_TICK(5));
+        //wall_clock_wait(HEAP_PERIOD_S, S_TO_TICK(5));
+        _vTaskDelayUntil(&now_tick, S_TO_TICK(HEAP_PERIOD_S));
     }
 }
 

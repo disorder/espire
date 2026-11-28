@@ -229,13 +229,29 @@ static void oled_time_task(TimerHandle_t pxTimer)
         xSemaphoreGive(lvgl_mutex);
         locked = 0;
         if (pxTimer == NULL) {
-            //vTaskDelayUntil(&last, S_TO_TICK(1));
+            // vTaskDelayUntil(&last, S_TO_TICK(1));
             time_t now;
             time(&now);
             last.tv_sec = now;
             last.tv_usec = 0;
             // still wait 1s, this is to make sure it's aligned to 1s
-            wall_clock_wait_until((struct timeval) {.tv_sec = now+1, .tv_usec=0}, S_TO_TICK(1));
+            //wall_clock_wait_until((struct timeval) {.tv_sec = now+1, .tv_usec=0}, S_TO_TICK(1));
+            // this all seemed to be useless anyway, oled logic maybe shouldn't
+            // rely on time either (but this is edge case when NTP does not work)
+            // causes jerky updates but at least we can see NTP is not working
+            _vTaskDelay(S_TO_TICK(1));
+            /*
+            // align to second
+            struct timeval tv;
+            if (gettimeofday(&tv, NULL) != 0) {
+                // could do 5-10x per second
+                _vTaskDelay(MS_TO_TICK(100));
+            } else {
+                // this is still jerky
+                double wait = 1000.0 - (tv.tv_usec/1000.0) + 20.0;
+                _vTaskDelay(MS_TO_TICK(wait));
+            }
+            */
         }
     } while (pxTimer == NULL);
 }
@@ -294,13 +310,14 @@ void device_init(device_t *dev)
 #ifdef OLED_SSD1306
         oled_ssd1306_init(&oled);
 #endif
-        if (oled.scr == NULL) {
+        if (oled.scr == NULL && !esp.dev->co2) {
 #ifdef LCD_ST7735S
             tft_st7735s_init(&oled);
 #elif defined(LCD_ST7789_1) || defined(LCD_ST7789_2)
             tft_st7789_init(&oled);
 #endif
         } else if (esp.dev->co2) {
+            ESP_LOGI(TAG, "enabling co2");
             // SPI currently conflicts with CO2 UART GPIO
             // this feature is currently just for testing CO2 sensor anyway
             co2_init();
@@ -443,6 +460,9 @@ void device_init(device_t *dev)
     ota_main();
     thermostat_init();
     graphite_init(NULL, 0);
+    // there is also uptime metric
+    if (esp.dev->controller || !esp.dev->co2)
+        graphite_udp("boot.", esp.dev->hostname, "espire", 1, 1, 0);
 }
 
 void sleep_task(sleep_t *self)
@@ -559,6 +579,8 @@ void sleep_task(sleep_t *self)
 
                 gettimeofday(&now, NULL);
                 esp.slept_ms += (now.tv_sec - sleep_tv.tv_sec)*1000 + (now.tv_usec - sleep_tv.tv_usec)/1000;
+                if (esp.dev->controller)// || !esp.dev->co2)
+                    graphite_udp("slept.", esp.dev->hostname, "espire", esp.slept_ms / 1000, 1, 0);
 
                 // TODO
                 ESP_LOGE(TAG, "oled %d saved %d mode %d", oled.power, power, mode);

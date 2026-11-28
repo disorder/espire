@@ -696,8 +696,8 @@ static void config_task(auto_t *self)
         else
         */
         if (self->last_task != 0) {
-            //vTaskDelayUntil(&self->last_task, S_TO_TICK(AUTO_CONFIG_PERIOD_S));
-            wall_clock_wait(AUTO_CONFIG_PERIOD_S, S_TO_TICK(1));
+            _vTaskDelayUntil(&self->last_task, S_TO_TICK(AUTO_CONFIG_PERIOD_S));
+            //wall_clock_wait(AUTO_CONFIG_PERIOD_S, S_TO_TICK(1));
         }
 
         http_request_t *req = calloc(1, sizeof(http_request_t));
@@ -718,8 +718,8 @@ static void config_task(auto_t *self)
         }
         https_get(req);
 
-        //self->last_task = xTaskGetTickCount();
-        time(&self->last_task);
+        self->last_task = xTaskGetTickCount();
+        //time(&self->last_task);
         //_vTaskDelay(S_TO_TICK(AUTO_CONFIG_PERIOD_S));
         //wall_clock_wait(AUTO_CONFIG_PERIOD_S, S_TO_TICK(1));
     }

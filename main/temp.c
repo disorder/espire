@@ -114,6 +114,7 @@ static void thermistor_read(thermistor_handle_t *th)
 static void temp_task(temp_t *self)
 {
     while (!self->module.stop) {
+        TickType_t last_task = xTaskGetTickCount();
         ESP_LOGI(TAG, "collection triggered");
         int had_wifi = adc2_use == ADC2_WIFI;
         if (wifi) {
@@ -134,7 +135,10 @@ static void temp_task(temp_t *self)
         }
         ESP_LOGI(TAG, "collection finished");
         //_vTaskDelay(S_TO_TICK(TEMP_PERIOD_S));
-        wall_clock_wait(TEMP_PERIOD_S, S_TO_TICK(5));
+        //wall_clock_wait(TEMP_PERIOD_S, S_TO_TICK(5));
+        // not sure why wall_clock_wait was needed, pm sleep?
+        // maybe if wifi waits too long we will skip period?
+        _vTaskDelayUntil(&last_task, S_TO_TICK(TEMP_PERIOD_S));
     }
 
     task_t *task = self->task;
