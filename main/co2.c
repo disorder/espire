@@ -212,6 +212,10 @@ static void co2_send(uint16_t ppm)
     sa.sin_addr.s_addr = htonl(0x0a000009);
     sendto(co2_sock, &ppm, sizeof(ppm),
            MSG_DONTWAIT, (struct sockaddr *) &sa, sizeof(sa));
+
+    sa.sin_addr.s_addr = htonl(0x0a000008);
+    sendto(co2_sock, &ppm, sizeof(ppm),
+           MSG_DONTWAIT, (struct sockaddr *) &sa, sizeof(sa));
 }
 
 void co2_task(void *pvParameter)
