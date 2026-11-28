@@ -4,6 +4,7 @@
 #include "temp.h"
 #include "relay.h"
 #include "http.h"
+#include "wifi.h"
 #include "oled.h"
 #include "api.h"
 #include "nv.h"
@@ -184,6 +185,8 @@ heating_t *heating_temp_val(char *name, float val, int apply)
     heating_t *data = heating_find(name, 1);
     if (data == NULL)
         return NULL;
+
+    val += data->fix;
 
     if (strncmp(data->name, "external", member_size(heating_t, name)) == 0)
         oled_update.external = val;
@@ -547,8 +550,13 @@ static void thermostat_udp(void *pvParameter)
                 if (dec[0] == '?')
                     break;
                 data = NULL;
-                if (iter != NULL)
+                if (iter != NULL) {
                     iter = heating_next(iter, &data);
+                    // TODO doesn't seem to be happening now?  or intermittently
+                    // try to fix full TX buffer (sendto: Not enough space)
+                    if (iter != NULL)
+                        vTaskDelay(1);
+                }
              }
         } else if (dec[0] == '!') {
             // TODO this can be any zone... is that ok?
@@ -680,7 +688,9 @@ static void thermostat_aging(void *pvParameter)
         TickType_t tick_now = xTaskGetTickCount();
         iter_t iter = heating_iter();
         heating_t *data;
+//        ESP_LOGW(TAG, "aging loop");
         while ((iter = heating_next(iter, &data)) != NULL) {
+//            ESP_LOGW(TAG, "aging loop 1 %s", data->name);
             // TODO maybe configurable time via API?
             if (tick_now > data->valid + S_TO_TICK(MAX_AGE_S)) {
                 // this is very important - maybe we should do it at boot
@@ -700,21 +710,73 @@ static void thermostat_aging(void *pvParameter)
 #endif
                 */
             } else {
+/* try to wait for wifi in another loop trying to fix breakage after several hours
                 //ESP_LOGI(TAG, "temperature for '%s' is ok %d", data->name, data->valid);
                 // TODO send from here?
                 graphite_udp("zone.tval.", data->name, "espire", data->val, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
                 graphite_udp("zone.tset.", data->name, "espire", data->set, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
                 graphite_udp("zone.tfix.", data->name, "espire", data->fix, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
                 if (data->c > 0) {
-                    graphite_udp("zone.temp", data->name, "espire", data->vals[HEATING_LAST_VAL_I(data)], 1, 0);
+                    graphite_udp("zone.temp.", data->name, "espire", data->vals[HEATING_LAST_VAL_I(data)], 1, 0);
+                    vTaskDelay(MS_TO_TICK(1));
                 }
-                if (data->relay != -1)
+                if (data->relay != -1) {
                     graphite_udp("relay.", data->name, "espire", data->state == HEATING_ON, 1, 0);
+                    vTaskDelay(MS_TO_TICK(1));
+                }
+                // TODO maybe this can overflow datagram queue too
+                vTaskDelay(MS_TO_TICK(1));
+*/
             }
 
             if (data->state == HEATING_ON)
                 ++on_cnt;
         }
+
+        // separate loop to not hold up action
+        int ms = 0;
+        while (!wifi_connected) {
+            _vTaskDelay(MS_TO_TICK(500));
+            ms += 500;
+            if (ms/1000 >= CHECK_PERIOD_S) {
+                break;
+            }
+        }
+        if (ms/1000 >= CHECK_PERIOD_S) {
+            ESP_LOGI(TAG, "no wifi, next try");
+            continue;
+        }
+//        WIFI_ADD(xTaskGetCurrentTaskHandle());
+        iter = heating_iter();
+        while ((iter = heating_next(iter, &data)) != NULL) {
+//            ESP_LOGW(TAG, "aging loop 2 %s", data->name);
+            if (tick_now > data->valid + S_TO_TICK(MAX_AGE_S)) {
+;//                ESP_LOGI(TAG, "not sending '%s'", data->name);
+            } else {
+//                ESP_LOGI(TAG, "sending '%s': %.2f", data->name, data->val);
+                // TODO send from here?
+                graphite_udp("zone.tval.", data->name, "espire", data->val, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
+                graphite_udp("zone.tset.", data->name, "espire", data->set, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
+                graphite_udp("zone.tfix.", data->name, "espire", data->fix, 1, 0);
+                vTaskDelay(MS_TO_TICK(1));
+                if (data->c > 0) {
+                    graphite_udp("zone.temp.", data->name, "espire", data->vals[HEATING_LAST_VAL_I(data)], 1, 0);
+                    vTaskDelay(MS_TO_TICK(1));
+                }
+                if (data->relay != -1) {
+                    graphite_udp("relay.", data->name, "espire", data->state == HEATING_ON, 1, 0);
+                    vTaskDelay(MS_TO_TICK(1));
+                }
+                // TODO maybe this can overflow datagram queue too
+                vTaskDelay(MS_TO_TICK(1));
+            }
+        }
+//        WIFI_DEL(xTaskGetCurrentTaskHandle());
 
         if (hc_url_reload) {
             free(heating_hc_url);
@@ -722,8 +784,10 @@ static void thermostat_aging(void *pvParameter)
             hc_url_reload = 0;
         }
 
-        if (heating_hc_url == NULL)
+        if (heating_hc_url == NULL) {
+            ESP_LOGW(TAG, "url get");
             heating_hc_url = heating_hc_url_get();
+        }
 
         if (heating_hc_url == NULL) {
             ESP_LOGE(TAG, "heating API URL is not set: %s", HEATING_HC_URL_KEY);
@@ -739,6 +803,8 @@ static void thermostat_aging(void *pvParameter)
             //req->pad = 1;
             req->exclusive = 1;
             https_get(req);
+// TODO useless
+            ESP_LOGW(TAG, "url done");
         }
 
         _vTaskDelay(S_TO_TICK(CHECK_PERIOD_S));

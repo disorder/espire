@@ -254,6 +254,16 @@ device_t devices[] = {
         .th_defs = (th_def_t *) &co2_defs,
     },
 
+    {
+        .controller = 0,
+        .mac = "\x24\xD7\xEB\x0E\xB5\x48",
+        .hostname = "co3",
+        .co2 = 1,
+        .metar = 0,
+        .th_def_cnt = COUNT_OF(co2_defs),
+        .th_defs = (th_def_t *) &co2_defs,
+    },
+
     // default configuration goes last - this is for generic client devices
     // which are configurable over HTTP API/auto and values stored in flash
     {
@@ -328,4 +338,11 @@ void app_main(void)
     // this is optional but saves power and heats less
     sleep_init(&wakeup_cb, CONTROLLER_SLEEP);
     sleep_run(NULL, 1);
+
+    if (esp.dev->controller || !esp.dev->co2) {
+        while (1) {
+            graphite_udp("uptime.", esp.dev->hostname, "espire", xTaskGetTickCount() / 1000, 1, 0);
+            _vTaskDelay(S_TO_TICK(5));
+        }
+    }
 }
