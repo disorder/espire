@@ -3,6 +3,7 @@
 #include "http.h"
 #include "wifi.h"
 #include "check.h"
+#include "ntp.h"
 
 /* based on ESP HTTP Client Example (Public Domain or CC0 licensed) */
 
@@ -28,6 +29,7 @@ static const char *TAG = "http";
 #define EVT_BUFSTATIC (((http_request_t *) evt->user_data)->bufstatic)
 #define EVT_STREAM    (((http_request_t *) evt->user_data)->callback_stream)
 #define EVT_REMAINING (((http_request_t *) evt->user_data)->remaining)
+#define EVT_DATE      (((http_request_t *) evt->user_data)->date)
 esp_err_t _http_event_handler(esp_http_client_event_t *evt)
 {
     //static char *output_buffer;  // Buffer to store response of http request from event handler
@@ -45,6 +47,46 @@ esp_err_t _http_event_handler(esp_http_client_event_t *evt)
             break;
         case HTTP_EVENT_ON_HEADER:
             ESP_LOGD(TAG, "HTTP_EVENT_ON_HEADER, key=%s, value=%s", evt->header_key, evt->header_value);
+            // if NTP is not synced we trust any http response
+            if (!ntp_synced && strncasecmp(evt->header_key, "Date", 4+1) == 0) {
+                // only handling GMT
+                char *fmt = "%a, %d %b %Y %H:%M:%S %Z";
+                char *ret = strptime(evt->header_value, fmt, &EVT_DATE);
+                ESP_LOGW(TAG, "%ssetting time %s: %04d-%02d-%02d %02d:%02d:%02d isdst=%d",
+                         (ret == NULL) ? "not " : "",
+                         evt->header_value,
+                         EVT_DATE.tm_year + 1900, EVT_DATE.tm_mon + 1, EVT_DATE.tm_mday,
+                         EVT_DATE.tm_hour, EVT_DATE.tm_min, EVT_DATE.tm_sec,
+                         EVT_DATE.tm_isdst);
+                if (ret != NULL) {
+                    // determine DST
+                    EVT_DATE.tm_isdst = -1;
+                    // newlib needs this to set GMT
+                    // https://github.com/espressif/esp-idf/issues/10876
+                    setenv("TZ", "GMT0", 1);
+                    tzset();
+                    time_t t = mktime(&EVT_DATE);
+                    /*
+                    struct tm local;
+                    if (localtime_r(&t, &local) != NULL) {
+                        memcpy(&local, &EVT_DATE, sizeof(struct tm));
+                        t = mktime(&local);
+                    }
+                    */
+                    struct timeval tv = {t, 0};
+                    struct timezone *tz = NULL;
+                    struct timeval tv_now;
+                    if (gettimeofday(&tv_now, NULL) != 0) {
+                        // should prevent jerky redraws
+                        tv.tv_usec = tv_now.tv_usec;
+                    }
+                    api_synced = t;
+                    settimeofday(&tv, tz);
+
+                    setenv("TZ", NTP_TZ, 1);
+                    tzset();
+                }
+            }
             break;
         case HTTP_EVENT_ON_DATA:
             ESP_LOGD(TAG, "HTTP_EVENT_ON_DATA, len=%d", evt->data_len);
@@ -151,34 +193,99 @@ esp_err_t _http_event_handler(esp_http_client_event_t *evt)
 // can't use mutex, that would require creating task first (with stack)
 static uint32_t occupied = 0;
 static uint32_t exclusive = 0;
+// this is convoluted but need to be sure we don't have any race conditions
+// because it still gets locked out and double decremented
+// without logging exclusive variable could be turned into mutex instead of sleep
+// and exclusive task would hold it until it leaves, non exclusive use it as mutex to occupied
+static SemaphoreHandle_t mutex = NULL;
+#define MUTEX_TAKE(mutex, nonblock) (xSemaphoreTake(mutex, (nonblock)? 0 : portMAX_DELAY) /*== pdTRUE*/)
+#define MUTEX_GIVE(mutex) (xSemaphoreGive(mutex))
 
 inline void https_enter(int excl)
 {
-    if (excl) {
-        while (1) {
-            if (occupied == 0 && Atomic_CompareAndSwap_u32(&exclusive, 1, 0) == 1)
-                return;
-            _vTaskDelay(MS_TO_TICK(100));
-        }
-    } else  {
-        while (1) {
-            if (Atomic_CompareAndSwap_u32(&exclusive, 1, 0) == 1) {
-                Atomic_Increment_u32(&occupied);
-                // exclusive was not set
-                exclusive = 0;
-                return;
-            }
-            _vTaskDelay(MS_TO_TICK(100));
-        }
+    if (mutex == NULL) {
+        mutex = xSemaphoreCreateMutex();
+        assert(mutex != NULL);
     }
+
+    iter_t itask = task_iter();
+    task_t *task;
+    while ((itask = task_next(itask, &task)) != NULL) {
+        if (task->task == xTaskGetCurrentTaskHandle())
+             break;
+    }
+
+    // still getting stuck
+    int blocked = 0;
+    while (1) {
+        MUTEX_TAKE(mutex, 0);
+
+        // previously 11 minutes with 1 minute logging, it doesn't get unstuck
+        // down to 2 minute with 30s logging and health check for 1 minute
+        if (blocked >= 2*60*1000) {
+            // reboot, ignore or just continue
+            // if something is really stuck, we should reboot
+            ESP_LOGE(TAG, "%s clearing exclusive=%" PRIu32 " occupied=%" PRId32, (task)? task->name : "", exclusive, (int32_t) occupied);
+            exclusive = 0;
+            occupied = 0;
+        }
+
+        // somehow double decrementation seem to happen after hours of runtime
+        // and then heating aging hangs with every other http in exclusive
+        if ((int32_t) occupied < 0) {
+            ESP_LOGE(TAG, "fixing double decrementation exclusive=%" PRIu32 " occupied=%" PRId32, exclusive, (int32_t) occupied);
+            occupied = 0;
+        }
+
+        if (excl) {
+            if (occupied == 0 && exclusive == 0) {
+                exclusive = 1;
+                //Atomic_Increment_u32(&exclusive);
+                break;
+            }
+            if ((blocked+100) % (30*1000) == 0) {
+                ESP_LOGW(TAG, "%s excl blocked exclusive=%" PRIu32 " occupied=%" PRId32, (task)? task->name : "", exclusive, (int32_t) occupied);
+            }
+        } else {
+            if (exclusive != 0) {
+                if ((blocked+100) % (30*1000) == 0) {
+                    ESP_LOGW(TAG, "%s ~excl blocked exclusive=%" PRIu32 " occupied=%" PRId32, (task)? task->name : "", exclusive, (int32_t) occupied);
+                }
+            } else {
+                Atomic_Increment_u32(&occupied);
+                break;
+            }
+        }
+
+        MUTEX_GIVE(mutex);
+        _vTaskDelay(MS_TO_TICK(100));
+        blocked += 100;
+    }
+
+    MUTEX_GIVE(mutex);
  }
 
 inline void https_leave(int excl)
 {
-    if (excl)
+    MUTEX_TAKE(mutex, 0);
+    if (excl) {
+        if (exclusive == 0)
+            ESP_LOGE(TAG, "inconsistent excl exclusive=%" PRIu32 " occupied=%" PRId32, exclusive, (int32_t) occupied);
         exclusive = 0;
-    else
-        Atomic_Decrement_u32(&occupied);
+        // don't know how this happens with mutex unless task never starts
+        occupied = 0;
+    } else {
+        if (exclusive != 0) {
+            ESP_LOGE(TAG, "inconsistent ~excl exclusive=%" PRIu32 " occupied=%" PRId32, exclusive, (int32_t) occupied);
+            // not seeing this now but i've seen both cases before
+            exclusive = 0;
+            // just reset everything to be sure
+            occupied = 0;
+        } else {
+            Atomic_Decrement_u32(&occupied);
+        }
+    }
+    MUTEX_GIVE(mutex);
 }
 
 // callback needs to call free(req->buf) if not NULL (not callback_stream)
