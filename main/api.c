@@ -346,7 +346,7 @@ CLEANUP:
     if (buf != NULL)
         free(buf);
 
-    httpd_resp_send(req, NULL, 0);
+    httpd_resp_send_chunk(req, NULL, 0);
     return ESP_OK;
 }
 
