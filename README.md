@@ -304,6 +304,21 @@ HTTPS is turned on if `HTTPD_SSL` is defined.  Create certificates:
 openssl req -new -x509 -days 36500 -nodes -out certs/httpd.pem -keyout certs/httpd.key
 ```
 
+Or for certificates which could be imported and match a pre-defined
+hostname (controller but reused on all devices):
+
+``` sh
+openssl req -new -x509 \
+  -days 36500 \
+  -nodes \
+  -out httpd.pem \
+  -keyout httpd.key \
+  -subj "/CN=ctrl" \
+  -addext "subjectAltName=DNS:ctrl" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign"
+```
+
 `CONFIG_ESP_HTTPS_SERVER_ENABLE=y` has to be set.  Possible other
 options in case of issues:
 
