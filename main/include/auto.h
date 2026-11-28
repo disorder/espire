@@ -11,7 +11,8 @@
 
 typedef struct {
     module_t module;
-    time_t last_task;
+    //time_t last_task;
+    TickType_t last_task;
     list_t handlers;
     task_t *task;
 } auto_t;

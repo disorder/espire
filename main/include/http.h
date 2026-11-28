@@ -21,6 +21,7 @@ struct http_request
     task_t *task;
     void (*callback)(http_request_t *req, int success);
     void (*callback_stream)(http_request_t *req);
+    struct tm date;
     int exclusive;
     // event handler actually does not stop on ESP_FAIL
     int remaining;

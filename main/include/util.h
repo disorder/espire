@@ -113,6 +113,7 @@ extern struct sockaddr_in GRAPHITE_SA;
 int graphite_init(char *host, int port);
 int graphite_udp(char *prefix, char *metric, char *tag, float val, int now, time_t ts);
 
+#define _vTaskDelayUntil(x, y) vTaskDelayUntil(x, y)
 #define _vTaskDelay(x) vTaskDelay(x)
 #define __vTaskDelay(x) {                                                \
         vTaskDelay(x);                                                  \

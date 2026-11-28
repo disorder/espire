@@ -20,8 +20,8 @@ typedef struct {
 typedef struct metar metar_t;
 struct metar {
     module_t module;
-    //TickType_t last_task;
-    time_t last_task;
+    TickType_t last_task;
+    //time_t last_task;
 
     char *buf;
     char report_time[7+1];
