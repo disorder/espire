@@ -649,6 +649,9 @@ esp_err_t api_reboot(httpd_req_t *req)
     return ESP_OK;
 }
 
+// this is used from auto too, always triggers OTA check
+// maybe shouldn't be used outside http, the only unified thing is log message
+// and "auto" isn't really "internal" request and there are no scheduled checks
 esp_err_t api_ota(httpd_req_t *req)
 {
     char *reason = (req == NULL) ? "internal" : "external";
@@ -673,6 +676,9 @@ esp_err_t api_ota(httpd_req_t *req)
                     }
                 }
             } else {
+                // even if 400 is returned regular OTA will run
+                // this is not great as a reminder that force is available
+                // but also this is unified endpoint (from auto or elsewhere)
                 httpd_resp_set_status(req, "400 Bad Request - force");
                 goto CLEANUP;
             }
@@ -684,6 +690,8 @@ CLEANUP:
         free(buf);
 
     httpd_resp_send_chunk(req, NULL, 0);
+
+    // always triggered, never forced OTA without authorization
     ota_main();
     return ESP_OK;
 }
