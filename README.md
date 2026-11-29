@@ -319,6 +319,15 @@ openssl req -new -x509 \
   -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign"
 ```
 
+(Warning:
+`CONFIG_ESP_AUTO_HTTPS_INTERNAL`/`CONFIG_ESP_OTA_HTTPS_INTERNAL` expects
+server to use the same internal cerificate - with same name `ctrl`, so
+it's not universal solution for validating certificate with hostname as
+DNS.  It's okay if this server is only used for autoconfiguration and
+OTA.  For hosting anything else, e.g. PWA app, another server with
+appropriate certificate is needed or at least certificate switch for
+duration of PWA app installation.)
+
 `CONFIG_ESP_HTTPS_SERVER_ENABLE=y` has to be set.  Possible other
 options in case of issues:
 
