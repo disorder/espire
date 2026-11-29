@@ -68,16 +68,19 @@ heating_t *heating_find(char *name, int create)
             data->set = strtof(set, NULL);
             free(set);
         }
+        ESP_LOGI(TAG, "adding '%s': %s = %.1f", name, skey, data->set);
 
         char fkey[5+member_size(heating_t, name)] = "tfix.";
         strncpy(fkey+5, data->name, strlen(data->name));
         //size_t size = 0;
+        size = 0;
         char *fix = NULL;
         nv_read_str(fkey, &fix, &size);
         if (fix != NULL) {
             data->fix = strtof(fix, NULL);
             free(fix);
         }
+        ESP_LOGI(TAG, "adding '%s': %s = %.1f", name, fkey, data->fix);
 
         //temp_zone_init(name);
         list_prepend(&zones, data);

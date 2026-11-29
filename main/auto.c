@@ -230,7 +230,7 @@ inline void controller_ip_handler(auto_handler_t *self, char *value)
 static void graphite_ip_handler(auto_handler_t *self, char *value)
 {
     char *nv = NULL;
-    size_t size;
+    size_t size = 0;
     if (nv_read_str("graphite.ip", &nv, &size) == ESP_OK) {
         int cmp = strcmp(nv, value);
         free(nv);
